@@ -1,42 +1,35 @@
-# DFIR — Memory & Disk Forensics Investigations
+# DFIR — Memory & Disk Forensics Portfolio
 
-A collection of hands-on **Digital Forensics and Incident Response (DFIR)** investigation reports covering Windows and Linux memory acquisition triage, rootkit and kernel module forensics, multi-stage malware execution, static PE analysis, and disk image forensics. Each report follows a structured SOC/IR workflow: artifact acquisition and triage, timeline reconstruction, Indicator of Compromise (IoC) extraction, MITRE ATT&CK mapping, and actionable remediation.
-
----
-
-## Investigation Index
-
-| Lab / Case | Domain | Key Artifacts & Malware | Primary Tools | Report |
-|------------|--------|-------------------------|---------------|--------|
-| **RedLine Lab** *(CyberDefenders)* | Windows Memory Forensics | **RedLine Stealer** (`oneetx.exe`), RWX code injection (`MZ` header), Outline VPN tunnel vs. HTTP C2 (`77.91.124.20:80`) | Volatility 3 (`pslist`, `malfind`, `netscan`, `filescan`), `strings` | [RedLine Lab.md](RedLine%20Lab/RedLine%20Lab.md) |
-| **Reveal Lab** *(CyberDefenders)* | Windows Memory Forensics | **StrelaStealer** multi-stage chain, hidden PowerShell, WebDAV mount (`\\45.9.74.32@8888\davwwwroot\`), remote DLL execution (`3435.dll,entry`) | Volatility 3 (`pstree`, `sessions`), MITRE ATT&CK | [Reveal Lab.md](Reveal%20Lab/Reveal%20Lab.md) |
-| **Insider Lab** *(CyberDefenders)* | Linux Disk Forensics | Rogue Kali Linux workstation (`Horcrux.E01`), `mimikatz_trunk.zip`, `.bash_history`, `auth.log` (`su`/`visudo`), target desktop capture (`aylmao.exe` / `flightsim`) | FTK Imager, Linux CLI (`md5sum`, `binwalk`), log analysis | [Insider Lab.md](Insider%20Lab/Insider%20Lab.md) |
-| **Ramnit Lab** *(CyberDefenders)* | Windows Memory & Static PE | **Ramnit** file infector masquerading as `ChromeSetup.exe` (unsigned), C2 (`58.64.204.181:5202`), hijacked PE entry point (`EP = F0000`) | Volatility 3 (`pstree`, `cmdline`, `netscan`, `dumpfiles`), PE-bear, VirusTotal, IPinfo | [Ramnit Lab.md](Ramnit%20Lab/Ramnit%20Lab.md) |
-| **Seized Lab** *(CyberDefenders)* | Linux Memory Forensics | CentOS 7 compromise (`dump.mem`), `PythonBackup` / Pastebin stager, `LiME` module, `ncat` backdoor (`:12345`), `/etc/rc.local` SSH key persistence, syscall `88` hook & unsigned module `sysemptyrect` (`crc65_key`) | Volatility 3 (`psaux`, `sockstat`, `lsmod`, `check_syscall`), `strings`, CyberChef | [Seized Lab.md](Seized%20Lab/Seized%20Lab.md) |
-| **BlackEnergy Lab** *(CyberDefenders)* | Windows Memory Forensics | Windows XP SP3 rootkit triage (`CYBERDEF-567078-20230213-171333.raw`), `rootkit.exe`, driver artifact `str.sys`, unlinked module at `0x980000` in `svchost.exe` (PID `880`) | Volatility 3 (`windows.info`, `pslist`, `ldrmodules`), `awk` | [BlackEnergy Lab.md](BlackEnergy%20Lab/BlackEnergy%20Lab.md) |
+A curated collection of hands-on Digital Forensics and Incident Response (DFIR) investigations covering **Windows & Linux memory forensics**, **disk image analysis**, **network/PCAP correlation**, and **malware triage**. Each case includes step-by-step technical walkthroughs, extracted evidence screenshots, Indicators of Compromise (IoCs), MITRE ATT&CK mappings, and remediation recommendations.
 
 ---
 
-## Methodology & Report Structure
+## Repository Overview
 
-Every investigation in this repository is documented using a consistent incident-response format:
-
-1. **Executive Summary** – scope, compromised host/user context, root cause, and attribution.
-2. **Investigation Workflow** – step-by-step analytical sequence from initial triage to artifact verification.
-3. **Technical Walkthrough** – exact commands, forensic tool outputs, and annotated screenshots.
-4. **Indicators of Compromise (IoCs)** – file hashes, paths, C2 IP addresses, ports, kernel artifacts, and URLs ready for SIEM/EDR blocking.
-5. **MITRE ATT&CK Mapping** – adversary behaviors mapped to specific technique and sub-technique IDs.
-6. **Remediation & Lessons Learned** – containment actions, credential hygiene, and detection engineering recommendations.
+| Metric | Details |
+| :--- | :--- |
+| **Total Investigations** | 11 Completed Cases |
+| **Focus Areas** | Memory Forensics (Windows & Linux), Disk Forensics, Malware Triage, Network Forensics |
+| **Platforms** | CyberDefenders, TryHackMe |
+| **Core Tooling** | Volatility 3, Volatility 2.6, Wireshark, Autopsy, FTK Imager, Regipy, Detect It Easy (DIE), PE-bear, Hashcat, CyberChef, VirusTotal, MalwareBazaar |
 
 ---
 
-## Tooling & Core Competencies
+## Investigations Index
 
-* **Windows Memory Forensics:** Volatility 3 (`windows.info`, `windows.pslist`, `windows.pstree`, `windows.cmdline`, `windows.malfind`, `windows.malware.ldrmodules`, `windows.netscan`, `windows.filescan`, `windows.sessions`, `windows.dumpfiles`)
-* **Linux Memory Forensics:** Volatility 3 (`linux.psaux`, `linux.sockstat`, `linux.lsmod`, `linux.check_syscall`), process dump string extraction, LiME artifact identification
-* **Disk & File System Forensics:** FTK Imager (`E01`, `ext4`, `NTFS`), Linux log & shell artifact triage (`/var/log/auth.log`, `/var/log/apache2/`, `.bash_history`), `binwalk`, `strings`, `awk`
-* **Malware & Static PE Triage:** PE-bear (PE headers, section anomalies, entry point inspection), Authenticode signature verification, CyberChef
-* **Threat Intelligence & Enrichment:** VirusTotal, IPinfo, MITRE ATT&CK
+| # | Case / Investigation | Focus Area | Platform / OS | Key Artifacts & Malware | Report |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| 1 | **Lockdown — IIS Compromise & AgentTesla** | Hybrid DFIR (PCAP + Memory + Malware) | Windows Server (IIS) | Nmap, SMBv2, `shell.aspx`, `w3wp.exe` reverse shell, UPX/AutoIt AgentTesla | [Read Report](./Lockdown-IIS-Compromise-&-AgentTesla-Investigation/README.MD) |
+| 2 | **Windows Memory Forensics & Artifact Recovery** | Memory Forensics | Windows 7 SP1 x64 | SAM NTLM hash cracking, `ShutdownTime`, `conhost.exe` (`cmdscan`), TrueCrypt passphrase | [Read Report](./Windows-Memory-Forensics-&-Artifact-Recovery-Investigation/README.MD) |
+| 3 | **AfricanFalls Lab** | Disk Forensics | Windows | FTK Imager, Autopsy, Chrome SQLite, Prefetch, Shellbags, EXIF GPS, SAM/NTLM | [Read Report](./AfricanFalls%20Lab/AfricanFalls%20Lab.md) |
+| 4 | **AzurePot Lab** | Linux DFIR & Memory | Linux (Apache) | Crontab persistence, obfuscated droppers, UAC triage, Volatility 3 Linux | [Read Report](./AzurePot%20Lab/AzurePot%20Lab.md) |
+| 5 | **BlackEnergy Lab** | Memory Forensics & Rootkits | Windows XP SP3 | Rootkit detection, `pslist`, `handles`, `ldrmodules`, unlinked DLLs (`svchost.exe`) | [Read Report](./BlackEnergy%20Lab/BlackEnergy%20Lab.md) |
+| 6 | **Insider Lab** | Linux Disk Forensics | Linux | `auth.log`, `sudo`/privilege abuse, `.bash_history`, Mimikatz archive, `binwalk` | [Read Report](./Insider%20Lab/Insider%20Lab.md) |
+| 7 | **Phishy Lab** | Memory Forensics | Windows 7 SP1 | Phishing document analysis, user file artifacts | [Read Report](./Phishy%20Lab/Phishy%20Lab.md) |
+| 8 | **Ramnit Lab** | Memory Forensics & Malware | Windows | `ChromeSetup` trojan, C2 (`TCP/5202`), PE-bear, VirusTotal correlation | [Read Report](./Ramnit%20Lab/Ramnit%20Lab.md) |
+| 9 | **RedLine Lab** | Memory Forensics & Infostealers | Windows | `oneetx.exe`, `malfind`, `tun2socks`/Outline VPN, C2 PHP endpoints | [Read Report](./RedLine%20Lab/RedLine%20Lab.md) |
+| 10 | **Reveal Lab** | Memory Forensics | Windows | PowerShell `cmdline`, `rundll32.exe` (`T1218.011`), compromised user sessions | [Read Report](./Reveal%20Lab/Reveal%20Lab.md) |
+| 11 | **Seized Lab** | Linux Memory Forensics | CentOS 7 | LiME, `ncat` reverse shell, `rc.local` persistence, kernel module (`sysemptyrect`), syscall hooks | [Read Report](./Seized%20Lab/Seized%20Lab.md) |
 
 ---
 
@@ -45,21 +38,27 @@ Every investigation in this repository is documented using a consistent incident
 ```text
 Dfir-Memory-Disk-Forensics/
 ├── README.md
-├── RedLine Lab/
-│   ├── RedLine Lab.md
-│   └── screenshots/
-├── Reveal Lab/
-│   ├── Reveal Lab.md
-│   └── screenshots/
+├── AfricanFalls Lab/
+├── AzurePot Lab/
+├── BlackEnergy Lab/
 ├── Insider Lab/
-│   ├── Insider Lab.md
-│   └── screenshots/
+├── Lockdown-IIS-Compromise-&-AgentTesla-Investigation/
+├── Phishy Lab/
 ├── Ramnit Lab/
-│   ├── Ramnit Lab.md
-│   └── screenshots/
+├── RedLine Lab/
+├── Reveal Lab/
 ├── Seized Lab/
-│   ├── Seized Lab.md
-│   └── screenshots/
-└── BlackEnergy Lab/
-    ├── BlackEnergy Lab.md
-    └── screenshots/
+└── Windows-Memory-Forensics-&-Artifact-Recovery-Investigation/
+```
+
+Each investigation directory contains:
+- A structured Markdown report (`README.MD` or `<Lab Name>.md`) documenting the timeline, technical findings, IoCs, MITRE ATT&CK mapping, and remediation steps.
+- A `screenshots/` folder with supporting forensic evidence.
+
+---
+
+## Core Tools & Methodologies
+
+- **Memory Analysis:** Volatility 3 (`windows.info`, `pstree`, `netscan`, `malfind`, `hashdump`, `registry.printkey`, `truecrypt.Passphrase`, Linux plugins) & Volatility 2.6 (`cmdscan` for legacy Windows 7 console buffers).
+- **Disk & Host Triage:** Autopsy, FTK Imager, Regipy, UAC (Unix-like Artifacts Collector), SQLite inspection, Prefetch & Shellbags analysis.
+- **Network & Malware Triage:** Wireshark (TCP/HTTP/SMBv2), Detect It Easy (DIE), PE-bear, CyberChef, Hashcat, VirusTotal, MalwareBazaar.
