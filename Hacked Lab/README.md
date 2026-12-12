@@ -1,100 +1,100 @@
 # Incident Investigation Report: Hacked (CyberDefenders)
 
-| Параметр | Значение |
+| Parameter | Value |
 | :--- | :--- |
 | **Case ID / Lab** | Hacked (SOC Analyst Tier 2 — Level 6) |
-| **Платформа** | CyberDefenders |
-| **Категория / Сложность** | Endpoint Forensics (Linux DFIR) / Medium |
-| **Объект исследования** | Образ диска `Webserver.E01` (LVM2: `VulnOSv2-vg-root`, `VulnOSv2-vg-swap_1`, `/dev/sda1`) |
-| **Целевой хост и ОС** | `VulnOSv2` (Ubuntu Linux, kernel `3.13.0-24-generic`, timezone `Europe/Brussels`) |
-| **Инструменты** | FTK Imager, Autopsy, Hashcat (`-m 1800`, `rockyou.txt`), Linux CLI (`grep`, `strings`) |
-| **Уровень критичности** | **Critical** — полная компрометация хоста (`root`), создание бэкдор-учёток и попытка сокрытия следов |
+| **Platform** | CyberDefenders |
+| **Category / Difficulty** | Endpoint Forensics (Linux DFIR) / Medium |
+| **Evidence Analyzed** | Disk image `Webserver.E01` (LVM2: `VulnOSv2-vg-root`, `VulnOSv2-vg-swap_1`, `/dev/sda1`) |
+| **Target Host & OS** | `VulnOSv2` (Ubuntu Linux, kernel `3.13.0-24-generic`, timezone `Europe/Brussels`) |
+| **Tools Used** | FTK Imager, Autopsy, Hashcat (`-m 1800`, `rockyou.txt`), Linux CLI (`grep`, `strings`) |
+| **Severity** | **Critical** — full host compromise (`root`), creation of backdoor accounts, and attempted anti-forensics |
 
 ---
 
 ## 1. Executive Summary
 
-5 октября 2019 года веб-сервер `VulnOSv2` подвергся полной компрометации с внешнего узла **`192.168.210.131`**. Первоначальный доступ был получен через веб-приложение на базе устаревшей CMS **Drupal 7.26** (каталог `/var/www/html/jabc`) с запуском PHP-пейлоада **Meterpreter Reverse TCP**, подключившегося к управляющему серверу злоумышленника на порт **`4444/TCP`**.
+On October 5, 2019, the web server `VulnOSv2` suffered a full compromise originating from external host **`192.168.210.131`**. Initial access was achieved through a web application running an outdated **Drupal 7.26** CMS (`/var/www/html/jabc`) by executing a **PHP Meterpreter Reverse TCP** payload that connected back to the attacker's command-and-control (C2) server on port **`4444/TCP`**.
 
-После получения первичной оболочки атакующий повысил привилегии до `root` с помощью локального эксплойта ядра Linux **OverlayFS (`CVE-2015-1328`, файл `/tmp/37292.c`, автор `rebel`)**. Получив права суперпользователя, злоумышленник закрепился в системе двумя способами: создал скрытую системную учётную запись **`php`** (`UID/GID 999`) с добавлением в группу `sudo`, а также назначил интерактивную оболочку `/bin/bash` встроенной служебной учётной записи **`mail`** (`UID 8`). В ходе последующих интерактивных SSH-сессий под пользователем `mail` (с эскалацией через `sudo /bin/su -`) злоумышленник собрал чувствительные данные (`flag.txt`, `.psql_history`), модифицировал веб-скрипт (`scripts/update.php`), задал пароль для бэкдор-аккаунта `php` и предпринял попытку антифорензики — открыл в редакторе `/var/log/lastlog` и удалил исходный код эксплойта `/tmp/37292.c`.
+After establishing an initial foothold, the attacker escalated privileges to `root` using the Linux kernel local privilege escalation exploit **OverlayFS (`CVE-2015-1328`, `/tmp/37292.c`, authored by `rebel`)**. With superuser privileges, the adversary established persistence through two methods: creating a hidden system account **`php`** (`UID/GID 999`) with membership in the `sudo` group, and assigning the interactive shell `/bin/bash` to the built-in service account **`mail`** (`UID 8`). During subsequent interactive SSH sessions as `mail` (escalating via `sudo /bin/su -`), the attacker collected sensitive files (`flag.txt`, `.psql_history`), modified a web script (`scripts/update.php`), set a password for the `php` backdoor account, and attempted anti-forensics by opening `/var/log/lastlog` in `vim` and deleting the exploit source file `/tmp/37292.c`.
 
 ---
 
 ## 2. Investigation Workflow
 
-1. **Анализ структуры образа и преодоление ограничений LVM2:** при загрузке `Webserver.E01` в Autopsy раздел `vol6 (Linux LVM 0x8e)` не раскрылся нативно движком The Sleuth Kit, поэтому корневой логический том `VulnOSv2-vg-root` (`ext4`, 31 244 МБ) был исследован в FTK Imager и экспортирован в отдельный `Raw`-образ для индексации в Autopsy и текстового поиска в Linux CLI.
-2. **Нормализация временных меток:** по файлу `/etc/timezone` определён часовой пояс системы — `Europe/Brussels`. На дату инцидента (5 октября 2019 года) действовало летнее время **CEST (`UTC+2`)**, что подтверждается точным двухчасовым сдвигом между записями `auth.log` (локальное время) и временными метками файловой системы / `lastlog` (UTC).
-3. **Аудит аутентификации и учётных записей:** проанализированы `/var/log/auth.log`, `/var/log/lastlog`, `/etc/passwd`, `/etc/group`, `/etc/sudoers` и `/etc/shadow`.
-4. **Офлайн-восстановление пароля:** извлечённый из `/etc/shadow` хеш `sha512crypt ($6$)` восстановлен по словарю `rockyou.txt` с помощью `Hashcat` (`-m 1800`).
-5. **Реконструкция действий и веб-форензика:** изучены `/root/.bash_history`, артефакты `/tmp`, конфигурация `/etc/drupal/7`, метаданные темы `bartik.info` и PHP-скрипт обратного соединения.
-6. **Восстановление удалённого эксплойта:** проверены директория `/tmp` и удалённые записи `ext4` для восстановления данных по `37292.c`.
+1. **Image Structure Analysis & LVM2 Handling:** Upon loading `Webserver.E01` into Autopsy, partition `vol6 (Linux LVM 0x8e)` was not parsed natively by The Sleuth Kit. The root logical volume `VulnOSv2-vg-root` (`ext4`, 31,244 MB) was examined in FTK Imager and exported as a standalone `Raw` image for Autopsy indexing and Linux CLI string searching.
+2. **Timestamp Normalization:** System timezone configuration in `/etc/timezone` identified `Europe/Brussels`. On the incident date (October 5, 2019), Central European Summer Time (**CEST, `UTC+2`**) was in effect, confirmed by an exact two-hour offset between `auth.log` entries (local time) and filesystem / `lastlog` timestamps (UTC).
+3. **Authentication & Account Audit:** Reviewed `/var/log/auth.log`, `/var/log/lastlog`, `/etc/passwd`, `/etc/group`, `/etc/sudoers`, and `/etc/shadow`.
+4. **Offline Password Recovery:** Extracted the `sha512crypt ($6$)` password hash from `/etc/shadow` and cracked it against the `rockyou.txt` wordlist using `Hashcat` (`-m 1800`).
+5. **Activity Reconstruction & Web Forensics:** Analyzed `/root/.bash_history`, `/tmp` artifacts, `/etc/drupal/7` configuration, `bartik.info` theme metadata, and the PHP reverse shell payload.
+6. **Deleted Exploit Recovery:** Inspected `/tmp` and deleted `ext4` directory entries to recover evidence related to `37292.c`.
 
 ---
 
 ## 3. Attack Timeline (UTC / CEST)
 
-| Время (UTC) | Время (CEST, UTC+2) | Источник артефакта | Событие |
+| Time (UTC) | Time (CEST, UTC+2) | Artifact Source | Event |
 | :--- | :--- | :--- | :--- |
-| `2019-10-05 10:34:36` | `12:34:36` | `bartik.info` (Accessed) | Обращение к файлам веб-приложения Drupal 7.26 |
-| `2019-10-05 11:04:14` | `13:04:14` | `/tmp/apache-xTRhUVX` (Created/Modified) | Компиляция/появление ELF-бинарника в `/tmp` на этапе LPE |
-| `2019-10-05 11:06:38` | `13:06:38` | `auth.log`, `/etc/passwd-`, `/etc/sudoers` | Выполнение `useradd -d /usr/php -m --system --shell /bin/bash --skel /etc/skel -G sudo php` из `/tmp` (`pts/0`) |
-| `2019-10-05 11:14:04` | `13:14:04` | `auth.log`, `/root/.profile` | Успешное повышение прав `su[2721]` до `root` |
-| `2019-10-05 11:14:38` | `13:14:38` | `/etc/passwd` (Modified), `.bash_history` | Редактирование `/etc/passwd` через `vim` (назначение `/bin/bash` учётке `mail`) |
-| `2019-10-05 11:15:02` | `13:15:02` | `/root/flag.txt` (Accessed), `.bash_history` | Чтение `/root/flag.txt` |
-| `2019-10-05 11:15:31` | `13:15:31` | `/root/.psql_history` (Accessed), `.bash_history` | Просмотр истории команд PostgreSQL (`cat .psql_history`), переход в `/var/www/html/jabc`, редактирование `scripts/update.php` |
-| `2019-10-05 11:18:23` | `13:18:23` | `auth.log` | Закрытие сессии `su[2721]` и завершение SSH-соединения `sshd[2624]` (`192.168.210.131`) |
-| `2019-10-05 11:18:54` | `13:18:54` | `auth.log` | Повторный SSH-вход под `mail` с `192.168.210.131:57704` (`sshd[2825]`), в `11:19:21` выполнен `sudo /bin/su -` |
-| `2019-10-05 11:19:34` | `13:19:34` | `/root/.viminfo` (Modified), `.bash_history` | Попытка редактирования `/var/log/lastlog` через `vim` |
-| `2019-10-05 11:20:57` | `13:20:57` | `auth.log` | Неудачная попытка SSH-входа под `mail` с `192.168.210.131:57706`, успешный вход в `11:21:03` (`sshd[2999]`) |
-| `2019-10-05 11:21:24` | `13:21:24` | `auth.log` | Неудачная попытка `passwd php` от непривилегированной сессии (`passwd[3080]`), повторный `sudo /bin/su -` в `11:21:30` |
-| `2019-10-05 11:21:39` | `13:21:39` | `auth.log` | Успешная смена пароля для бэкдор-учётки `php` (`passwd[3097]`) |
-| `2019-10-05 11:23:34` | `13:23:34` | `auth.log`, `lastlog` | Финальный SSH-вход под `mail` с `192.168.210.131:57708` (`sshd[3108]`), в `11:23:39` выполнен `sudo /bin/su -` (`su[3164]`) |
-| `2019-10-05 11:24:09` | `13:24:09` | `auth.log`, `/root/.bash_history` (Modified) | Удаление `/tmp/37292.c` (`rm 37292.c`), завершение root-сессии `su[3164]` и запись истории bash |
-| `2019-10-05 11:24:11` | `13:24:11` | `auth.log` | Закрытие SSH-сессии пользователя `mail` (`192.168.210.131`) |
+| `2019-10-05 10:34:36` | `12:34:36` | `bartik.info` (Accessed) | Access to Drupal 7.26 web application files |
+| `2019-10-05 11:04:14` | `13:04:14` | `/tmp/apache-xTRhUVX` (Created/Modified) | Compilation/creation of ELF binary in `/tmp` during LPE stage |
+| `2019-10-05 11:06:38` | `13:06:38` | `auth.log`, `/etc/passwd-`, `/etc/sudoers` | Execution of `useradd -d /usr/php -m --system --shell /bin/bash --skel /etc/skel -G sudo php` from `/tmp` (`pts/0`) |
+| `2019-10-05 11:14:04` | `13:14:04` | `auth.log`, `/root/.profile` | Successful privilege escalation `su[2721]` to `root` |
+| `2019-10-05 11:14:38` | `13:14:38` | `/etc/passwd` (Modified), `.bash_history` | Modification of `/etc/passwd` via `vim` (assigning `/bin/bash` to `mail`) |
+| `2019-10-05 11:15:02` | `13:15:02` | `/root/flag.txt` (Accessed), `.bash_history` | Read `/root/flag.txt` |
+| `2019-10-05 11:15:31` | `13:15:31` | `/root/.psql_history` (Accessed), `.bash_history` | Reviewed PostgreSQL command history (`cat .psql_history`), navigated to `/var/www/html/jabc`, edited `scripts/update.php` |
+| `2019-10-05 11:18:23` | `13:18:23` | `auth.log` | Closed `su[2721]` session and terminated SSH connection `sshd[2624]` (`192.168.210.131`) |
+| `2019-10-05 11:18:54` | `13:18:54` | `auth.log` | Subsequent SSH login as `mail` from `192.168.210.131:57704` (`sshd[2825]`), followed by `sudo /bin/su -` at `11:19:21` |
+| `2019-10-05 11:19:34` | `13:19:34` | `/root/.viminfo` (Modified), `.bash_history` | Attempted to edit `/var/log/lastlog` using `vim` |
+| `2019-10-05 11:20:57` | `13:20:57` | `auth.log` | Failed SSH login attempt as `mail` from `192.168.210.131:57706`, followed by successful login at `11:21:03` (`sshd[2999]`) |
+| `2019-10-05 11:21:24` | `13:21:24` | `auth.log` | Failed `passwd php` attempt from an unprivileged session (`passwd[3080]`), followed by `sudo /bin/su -` at `11:21:30` |
+| `2019-10-05 11:21:39` | `13:21:39` | `auth.log` | Successful password change for backdoor account `php` (`passwd[3097]`) |
+| `2019-10-05 11:23:34` | `13:23:34` | `auth.log`, `lastlog` | Final SSH login as `mail` from `192.168.210.131:57708` (`sshd[3108]`), followed by `sudo /bin/su -` (`su[3164]`) at `11:23:39` |
+| `2019-10-05 11:24:09` | `13:24:09` | `auth.log`, `/root/.bash_history` (Modified) | Deletion of `/tmp/37292.c` (`rm 37292.c`), termination of root session `su[3164]`, and bash history flush |
+| `2019-10-05 11:24:11` | `13:24:11` | `auth.log` | Closed SSH session for user `mail` (`192.168.210.131`) |
 
 ---
 
 ## 4. Technical Walkthrough
 
-### 4.1 Идентификация системы и часовой пояс
+### 4.1 System Identification & Timezone
 
-По файлу `/etc/timezone` установлена системная временная зона **`Europe/Brussels`** (`CEST`, `UTC+2` в октябре), а по заголовкам логов `/var/log/auth.log` — имя скомпрометированного хоста **`VulnOSv2`**.
+Inspection of `/etc/timezone` confirmed the system timezone as **`Europe/Brussels`** (`CEST`, `UTC+2` in October), and log headers in `/var/log/auth.log` identified the compromised hostname as **`VulnOSv2`**.
 
 ![System Timezone](screenshots/01_etc_timezone.png)
 
 ---
 
-### 4.2 Вектор первичного доступа и C2 (Drupal 7.26 + PHP Meterpreter)
+### 4.2 Initial Access Vector & C2 (Drupal 7.26 + PHP Meterpreter)
 
-Анализ каталога `/etc/drupal` подтвердил наличие установленной CMS **Drupal** ветки `7`. Точная версия определена по метаданным упаковки в файле стандартной темы `bartik.info`: **`Drupal 7.26`** (`datestamp = "1389815930"`, сборка от `2014-01-15`). Данная версия критически устарела и уязвима к удалённой SQL-инъекции с последующим выполнением кода (**Drupalgeddon**, `CVE-2014-3704`).
+Inspection of `/etc/drupal` confirmed an installation of **Drupal** branch `7`. The exact version was identified from packaging metadata in the default theme file `bartik.info`: **`Drupal 7.26`** (`datestamp = "1389815930"`, released `2014-01-15`). This version is severely outdated and vulnerable to remote SQL injection leading to remote code execution (**Drupalgeddon**, `CVE-2014-3704`).
 
 ![Drupal Config Directory](screenshots/14_etc_drupal_dir.png)
 
 ![Drupal Version in bartik.info](screenshots/15_drupal_bartik_info_version.png)
 
-На веб-сервере (в директории сайта `/var/www/html/jabc`) обнаружен PHP-скрипт обратного соединения — классический staged-пейлоад **Metasploit PHP Meterpreter (`php/meterpreter/reverse_tcp`)**:
-* **C2-адрес и порт:** `$ip = "192.168.210.131";` и `$port = 4444;`
-* **Механизм работы:** скрипт последовательно пытается открыть TCP-сокет через `stream_socket_client`, `fsockopen` или `socket_create`/`socket_connect`, считывает 4-байтовый заголовок длины следующего этапа (`unpack("Nlen", $len)`), загружает основную нагрузку в память и выполняет её через `eval($b)` (с обходом Suhosin через `create_function`).
+A PHP reverse shell script was discovered on the web server (under `/var/www/html/jabc`) — a classic **Metasploit PHP Meterpreter (`php/meterpreter/reverse_tcp`)** staged payload:
+* **C2 Address & Port:** `$ip = "192.168.210.131";` and `$port = 4444;`
+* **Execution Mechanism:** The script sequentially attempts to open a TCP socket via `stream_socket_client`, `fsockopen`, or `socket_create`/`socket_connect`, reads a 4-byte length header for the next stage (`unpack("Nlen", $len)`), loads the main payload into memory, and executes it via `eval($b)` (falling back to `create_function` to bypass Suhosin restrictions).
 
 ![PHP Meterpreter Reverse Shell](screenshots/16_php_meterpreter_reverse_shell.png)
 
 ---
 
-### 4.3 Локальное повышение привилегий (OverlayFS LPE)
+### 4.3 Local Privilege Escalation (OverlayFS LPE)
 
-В истории команд суперпользователя `/root/.bash_history` зафиксировано удаление исходного кода эксплойта в каталоге `/tmp`: `rm 37292.c`. Файл `37292.c` (`ofs.c`) — публичный эксплойт локального повышения привилегий в ядре Linux **OverlayFS (`CVE-2015-1328`)**, автором которого является **`rebel`**. В каталоге `/tmp` также сохранились сопутствующие следы компиляции и запуска (`apache-xTRhUVX` — ELF-бинарник, созданный в `11:04:14 UTC`, и остаточные записи каталога `ofs-lib.so`).
+The superuser command history (`/root/.bash_history`) recorded the deletion of an exploit source file in `/tmp`: `rm 37292.c`. The file `37292.c` (`ofs.c`) is the public Linux kernel **OverlayFS (`CVE-2015-1328`)** local privilege escalation exploit authored by **`rebel`**. Additional compilation and execution artifacts remained in `/tmp`, including `/tmp/apache-xTRhUVX` (an ELF binary created at `11:04:14 UTC`) and residual directory entries for `ofs-lib.so`.
 
 ---
 
-### 4.4 Закрепление и компрометация учётных записей
+### 4.4 Persistence & Account Compromise
 
-Сразу после получения прав `root` злоумышленник создал скрытую бэкдор-учётную запись и обеспечил себе повторный доступ по SSH:
+Immediately after obtaining `root` privileges, the attacker created a hidden backdoor account and enabled persistent SSH access:
 
-1. **Создание скрытого аккаунта `php` с правами `sudo`:** в `13:06:38 CEST` (`11:06:38 UTC`) из каталога `/tmp` была выполнена команда:
+1. **Creation of Hidden `sudo` Account `php`:** At `13:06:38 CEST` (`11:06:38 UTC`), the following command was executed from `/tmp`:
    ```bash
    /usr/sbin/useradd -d /usr/php -m --system --shell /bin/bash --skel /etc/skel -G sudo php
    ```
-   Флаг `--system` позволил выдать учётной записи системный диапазон `UID/GID = 999` (чтобы скрыть её среди служебных аккаунтов в `/etc/passwd` и `/etc/group`), при этом учётке были назначены интерактивная оболочка `/bin/bash`, домашний каталог `/usr/php` и членство в группе `sudo` (согласно `/etc/sudoers`: `%sudo ALL=(ALL:ALL) ALL`).
+   Using `--system` assigned the account a system-range `UID/GID = 999` (blending in with service accounts in `/etc/passwd` and `/etc/group`) while granting an interactive `/bin/bash` shell, home directory `/usr/php`, and `sudo` group membership (per `/etc/sudoers`: `%sudo ALL=(ALL:ALL) ALL`).
 
 ![Useradd php in auth.log](screenshots/08_auth_log_useradd_php.png)
 
@@ -104,19 +104,19 @@
 
 ![Passwd entry for php](screenshots/11_etc_passwd_php_entry.png)
 
-2. **Модификация служебного аккаунта `mail`:** в `11:14:38 UTC` атакующий отредактировал `/etc/passwd` и сменил оболочку системного пользователя `mail` (`UID 8`) на `/bin/bash`, превратив его в интерактивную учётную запись для входа по SSH.
+2. **Modification of Built-in Service Account `mail`:** At `11:14:38 UTC`, the attacker edited `/etc/passwd` to change the login shell of the `mail` service account (`UID 8`) to `/bin/bash`, converting it into an interactive account usable for SSH logins.
 
 ![Modified /etc/passwd](screenshots/06_etc_passwd_overview.png)
 
-3. **Восстановление пароля из `/etc/shadow`:** с помощью **Hashcat** (`-m 1800`, `sha512crypt`) и словаря `rockyou.txt` за 1 секунду восстановлен слабый пароль — **`forensics`**.
+3. **Password Recovery from `/etc/shadow`:** Using **Hashcat** (`-m 1800`, `sha512crypt`) with the `rockyou.txt` wordlist, the weak password **`forensics`** was recovered in 1 second.
 
 ![Hashcat password recovery](screenshots/07_hashcat_cracked_forensics.png)
 
 ---
 
-### 4.5 Пост-эксплуатация, SSH-активность и антифорензика
+### 4.5 Post-Exploitation, SSH Activity & Anti-Forensics
 
-По логам `/var/log/auth.log` и `/var/log/lastlog` подтверждено, что последним пользователем, входившим в систему, стал **`mail`** (`UID 8`) с адреса **`192.168.210.131`** (`2019-10-05 11:23:34 UTC` / `13:23:34 CEST`, `pts/1`, исходный порт `57708`). В каждой из SSH-сессий атакующий мгновенно повышал привилегии командой `sudo /bin/su -`.
+Correlation of `/var/log/auth.log` and `/var/log/lastlog` confirmed that the last user to log in was **`mail`** (`UID 8`) from **`192.168.210.131`** (`2019-10-05 11:23:34 UTC` / `13:23:34 CEST`, `pts/1`, source port `57708`). In each SSH session, the attacker immediately escalated to root via `sudo /bin/su -`.
 
 ![auth.log in FTK Imager](screenshots/02_auth_log_ftk.png)
 
@@ -128,11 +128,11 @@
 
 ![Successful su to root](screenshots/12_auth_log_su_root.png)
 
-Анализ `/root/.bash_history` полностью раскрыл действия атакующего под `root`:
-* **Разведка системы и поиск секретов:** `whoami`, `id`, `pwd`, `w`, чтение `/root/flag.txt` и истории PostgreSQL (`/root/.psql_history`).
-* **Действия в веб-директории:** переход в `/var/www/html/jabc`, проверка `.htaccess`, редактирование `vim scripts/update.php`.
-* **Настройка бэкдора:** установка пароля для учётной записи `php` (`passwd php` — со второй попытки, после повышения до `root` в `13:21:39 CEST`).
-* **Попытка антифорензики:** попытка редактирования бинарного журнала входов (`vim /var/log/lastlog` в `11:19:34 UTC`, зафиксированная в `.viminfo`) и удаление исходного файла эксплойта (`cd /tmp/` -> `rm 37292.c` в финальной сессии перед выходом в `11:24:09 UTC`).
+Analysis of `/root/.bash_history` exposed the attacker's post-exploitation actions as `root`:
+* **Host Reconnaissance & Secret Collection:** Executed `whoami`, `id`, `pwd`, `w`, read `/root/flag.txt`, and inspected PostgreSQL history (`/root/.psql_history`).
+* **Web Directory Tampering:** Navigated to `/var/www/html/jabc`, checked `.htaccess`, and modified `scripts/update.php` with `vim`.
+* **Backdoor Configuration:** Set the password for the `php` account (`passwd php` — succeeded on the second attempt after elevating to `root` at `13:21:39 CEST`).
+* **Attempted Anti-Forensics:** Attempted to edit the binary login log (`vim /var/log/lastlog` at `11:19:34 UTC`, corroborated by `.viminfo`) and deleted the exploit source file (`cd /tmp/` -> `rm 37292.c` during the final session before logging out at `11:24:09 UTC`).
 
 ![Root bash_history](screenshots/13_root_bash_history.png)
 
@@ -140,44 +140,44 @@
 
 ## 5. Indicators of Compromise (IoCs)
 
-| Тип IoC | Значение | Контекст |
+| IoC Type | Value | Context |
 | :--- | :--- | :--- |
-| **IP-адрес C2 / атакующего** | `192.168.210.131` | Источник SSH-сессий под `mail` и адрес обратного подключения PHP Meterpreter |
-| **Сетевой порт C2** | `4444/TCP` | Порт прослушивания для PHP Reverse Shell (`$port = 4444`) |
-| **Вредоносный файл (удалён)** | `/tmp/37292.c` | Исходник LPE-эксплойта OverlayFS (`CVE-2015-1328`, автор `rebel`) |
-| **Подозрительный бинарник** | `/tmp/apache-xTRhUVX` | ELF-файл (12 193 байт), созданный в `11:04:14 UTC` в ходе эксплуатации LPE |
-| **Веб-скрипт / точка модификации** | `/var/www/html/jabc/scripts/update.php` | Файл веб-приложения, редактировавшийся атакующим под `root` |
-| **Бэкдор-учётная запись** | `php` (`UID 999`, `GID 999`, `/usr/php`, `/bin/bash`) | Скрытая системная учётка, добавленная в группу `sudo` |
-| **Скомпрометированная учётка** | `mail` (`UID 8`, `/var/mail`, `/bin/bash`) | Системная учётка, переведённая на интерактивный shell и использованная для SSH-доступа |
-| **SHA-512 хеш / пароль** | `$6$zLaoLV8N$...I5prE.` → `forensics` | Слабый словарный пароль, восстановленный из `/etc/shadow` через `rockyou.txt` |
+| **Attacker / C2 IP Address** | `192.168.210.131` | Source of `mail` SSH sessions and PHP Meterpreter reverse TCP callback target |
+| **C2 Network Port** | `4444/TCP` | Listener port configured in PHP Reverse Shell (`$port = 4444`) |
+| **Malicious File (Deleted)** | `/tmp/37292.c` | OverlayFS LPE exploit source code (`CVE-2015-1328`, author `rebel`) |
+| **Suspicious Binary** | `/tmp/apache-xTRhUVX` | ELF binary (12,193 bytes) created at `11:04:14 UTC` during LPE exploitation |
+| **Modified Web Script** | `/var/www/html/jabc/scripts/update.php` | Web application file edited by the attacker as `root` |
+| **Backdoor Account** | `php` (`UID 999`, `GID 999`, `/usr/php`, `/bin/bash`) | Hidden system account added to the `sudo` group |
+| **Compromised Account** | `mail` (`UID 8`, `/var/mail`, `/bin/bash`) | Built-in service account granted an interactive shell and used for SSH access |
+| **SHA-512 Hash / Password** | `$6$zLaoLV8N$...I5prE.` → `forensics` | Weak dictionary password cracked from `/etc/shadow` using `rockyou.txt` |
 
 ---
 
 ## 6. MITRE ATT&CK Mapping
 
-| Тактика | ID техники | Название техники | Доказательства из расследования |
+| Tactic | Technique ID | Technique Name | Investigation Evidence |
 | :--- | :--- | :--- | :--- |
-| **Initial Access** | `T1190` | Exploit Public-Facing Application | Устаревший **Drupal 7.26** (`/etc/drupal/7`, `bartik.info`), уязвимый к `CVE-2014-3704` |
-| **Execution** | `T1059.004` | Command and Scripting Interpreter: Unix Shell | Выполнение команд через PHP Meterpreter и интерактивные сессии `/bin/bash` |
-| **Persistence** | `T1136.001` | Create Account: Local Account | Создание скрытой системной учётки `php` (`useradd --system -G sudo php`) |
-| **Persistence** | `T1098` | Account Manipulation | Изменение оболочки системной учётки `mail` на `/bin/bash` в `/etc/passwd` и смена пароля `php` |
-| **Privilege Escalation** | `T1068` | Exploitation for Privilege Escalation | Локальный эксплойт ядра Linux OverlayFS `/tmp/37292.c` (`CVE-2015-1328`) |
-| **Privilege Escalation** | `T1548.003` | Abuse Elevation Control Mechanism: Sudo and Sudo Caching | Многократное выполнение `sudo /bin/su -` из-под скомпрометированной учётки `mail` |
-| **Defense Evasion** | `T1070.002` | Indicator Removal: Clear Linux or Mac System Logs | Попытка редактирования `/var/log/lastlog` через `vim` |
-| **Defense Evasion** | `T1070.004` | Indicator Removal: File Deletion | Удаление исходного кода эксплойта командой `rm 37292.c` в `/tmp` |
-| **Discovery** | `T1033` | System Owner/User Discovery | Выполнение `whoami`, `id`, `w` в `/root/.bash_history` |
-| **Credential Access** | `T1552.003` | Unsecured Credentials: Bash History | Просмотр `/root/.psql_history` для поиска учётных данных БД |
-| **Command and Control** | `T1095` | Non-Application Layer Protocol | Прямое TCP-соединение PHP Meterpreter на `192.168.210.131:4444` |
+| **Initial Access** | `T1190` | Exploit Public-Facing Application | Outdated **Drupal 7.26** (`/etc/drupal/7`, `bartik.info`), vulnerable to `CVE-2014-3704` |
+| **Execution** | `T1059.004` | Command and Scripting Interpreter: Unix Shell | Command execution via PHP Meterpreter and interactive `/bin/bash` sessions |
+| **Persistence** | `T1136.001` | Create Account: Local Account | Creation of hidden system account `php` (`useradd --system -G sudo php`) |
+| **Persistence** | `T1098` | Account Manipulation | Changing `mail` service account shell to `/bin/bash` in `/etc/passwd` and setting password for `php` |
+| **Privilege Escalation** | `T1068` | Exploitation for Privilege Escalation | Linux kernel OverlayFS LPE exploit `/tmp/37292.c` (`CVE-2015-1328`) |
+| **Privilege Escalation** | `T1548.003` | Abuse Elevation Control Mechanism: Sudo and Sudo Caching | Repeated execution of `sudo /bin/su -` from the compromised `mail` account |
+| **Defense Evasion** | `T1070.002` | Indicator Removal: Clear Linux or Mac System Logs | Attempted manual editing of `/var/log/lastlog` via `vim` |
+| **Defense Evasion** | `T1070.004` | Indicator Removal: File Deletion | Deletion of exploit source code via `rm 37292.c` in `/tmp` |
+| **Discovery** | `T1033` | System Owner/User Discovery | Execution of `whoami`, `id`, and `w` recorded in `/root/.bash_history` |
+| **Credential Access** | `T1552.003` | Unsecured Credentials: Bash History | Inspection of `/root/.psql_history` to harvest database credentials |
+| **Command and Control** | `T1095` | Non-Application Layer Protocol | Direct TCP reverse connection from PHP Meterpreter to `192.168.210.131:4444` |
 
 ---
 
 ## 7. Remediation & Hardening Recommendations
 
-1. **Изоляция и переразвёртывание хоста:** поскольку был получен полный `root`-доступ и модифицировались системные и веб-файлы (`scripts/update.php`, `/etc/passwd`), сервер следует изолировать от сети, сохранить криминалистический образ и пересобрать ОС и веб-сервис с чистого эталонного образа.
-2. **Обновление ОС и CMS:** обновить ядро Linux до поддерживаемой версии (устраняет `CVE-2015-1328` и смежные LPE) и мигрировать с неподдерживаемого **Drupal 7.26** на актуальную версию CMS с регулярным патч-менеджментом.
-3. **Зачистка и аудит учётных записей:** удалить бэкдор-пользователя `php`, вернуть системной учётке `mail` оболочку `/usr/sbin/nologin`, отозвать лишние права в `/etc/sudoers` и `/etc/sudoers.d`, а также принудительно сменить все пароли на хосте и в PostgreSQL на сложные уникальные.
-4. **Харденинг SSH и сети:** отключить `PasswordAuthentication` и `PermitRootLogin` в `/etc/ssh/sshd_config` (вход только по SSH-ключам для белого списка `AllowUsers`), ограничить исходящие соединения с веб-сервера на уровне межсетевого экрана (egress filtering заблокировал бы обратный коннект на `4444/TCP`) и смонтировать `/tmp` с опцией `noexec`.
-5. **Мониторинг и детектирование (SOC/SIEM):** настроить централизованную отправку логов (`auth.log`, веб-логи, `auditd`) на внешний SIEM-сервер, чтобы локальное редактирование логов не скрывало следы атаки. Добавить правила `auditd` и SIEM-алерты на:
-   * выполнение `useradd` / `usermod` (особенно с `-G sudo` или `--system` + `/bin/bash`);
-   * модификацию `/etc/passwd`, `/etc/shadow`, `/etc/sudoers`, `/var/log/lastlog`;
-   * запуск компиляторов (`gcc`) и исполняемых файлов из `/tmp`, `/var/tmp`, `/dev/shm` под пользователем веб-сервера (`www-data`).
+1. **Host Isolation & Rebuild:** Because full `root` access was obtained and both system and web application files were modified (`scripts/update.php`, `/etc/passwd`), isolate the host from the network, preserve a forensic image, and rebuild the OS and web stack from a clean golden image.
+2. **OS & CMS Patching:** Upgrade the Linux kernel to a supported version (mitigating `CVE-2015-1328` and related LPE vulnerabilities) and migrate off end-of-life **Drupal 7.26** to a currently supported CMS version with an enforced patch management cadence.
+3. **Account Cleanup & Credential Rotation:** Remove the `php` backdoor account, restore `/usr/sbin/nologin` as the shell for `mail`, audit and revoke unauthorized entries in `/etc/sudoers` and `/etc/sudoers.d`, and rotate all local and PostgreSQL passwords to strong, unique credentials.
+4. **SSH & Network Hardening:** Disable `PasswordAuthentication` and `PermitRootLogin` in `/etc/ssh/sshd_config` (enforce key-based authentication with an explicit `AllowUsers` allowlist), enforce strict outbound firewall rules (egress filtering would have blocked the `4444/TCP` callback), and mount `/tmp` with `noexec`.
+5. **Monitoring & Detection (SOC/SIEM):** Forward system and application logs (`auth.log`, web server logs, `auditd`) centrally to an external SIEM to prevent local log tampering from concealing attacker activity. Deploy `auditd` rules and SIEM alerts for:
+   * execution of `useradd` / `usermod` (especially combining `-G sudo` or `--system` with `/bin/bash`);
+   * modifications to `/etc/passwd`, `/etc/shadow`, `/etc/sudoers`, and `/var/log/lastlog`;
+   * invocation of compilers (`gcc`) or execution of binaries from `/tmp`, `/var/tmp`, or `/dev/shm` under web server accounts (`www-data`).
